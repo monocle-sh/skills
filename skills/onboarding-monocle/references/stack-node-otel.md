@@ -1,35 +1,53 @@
-# Configure Node.js with OpenTelemetry
+# Configure Node.js with `@monocle.sh/node`
 
-Monocle publishes Node.js agents for AdonisJS and Effect only. For NestJS, Express, Fastify, and other frameworks, use the official `@opentelemetry/*` packages. Keep an existing Effect integration and read its package documentation before extending it. Check npm before using any other `@monocle.sh/*` package name.
+Use `@monocle.sh/node` for Node.js 20+ servers without a framework-specific Monocle agent, including NestJS, Express, Fastify, Hono, and Next.js (Node.js runtime). Use `@monocle.sh/adonisjs-agent` for AdonisJS, and keep an existing `@monocle.sh/effect-agent` integration when the application uses Effect.
+
+`@monocle.sh/node` requires a Node.js runtime running OpenTelemetry `NodeSDK`. Non-Node runtimes such as Next.js Edge Runtime, Cloudflare Workers, and native Bun or Deno runtimes are not supported.
 
 ## Set up the SDK
 
-1. Use the project's package manager, loader, and pinning style. Pick mutually compatible API, SDK, exporter, and instrumentation versions. Stable and experimental packages have different version numbers.
-2. Configure one `NodeSDK` with OTLP HTTP exporters for traces, logs, and metrics. `*-otlp-proto` sends protobuf and `*-otlp-http` sends JSON. Monocle accepts both, not gRPC. Apply [connection.md](connection.md) to every exporter.
-3. Enable instrumentation for the libraries the application uses, within their supported version ranges. For `@opentelemetry/instrumentation-pg`, set `ignoreConnectSpans: true`, or Monocle lists connection spans as queries.
-4. Load telemetry before the application, for example `node --import ./telemetry.js <entrypoint>`. ESM instrumentation may need the OpenTelemetry module hook.
-5. Await `sdk.shutdown()` after requests stop, in the existing lifecycle handler. In an `uncaughtException` hook, emit the reporter log, await `sdk.shutdown()` with a timeout of a few seconds, then exit with code 1. A flush that is not awaited loses the report.
+1. Install `@monocle.sh/node` with the project's package manager. Install `@opentelemetry/sdk-node` as well when the app does not already depend on it (it is an optional peer dependency).
+2. Add the OpenTelemetry instrumentations the application uses (such as `@opentelemetry/instrumentation-http` or `@opentelemetry/auto-instrumentations-node`). For `@opentelemetry/instrumentation-pg`, set `ignoreConnectSpans: true`, or Monocle lists connection spans as queries. For Monocle ecosystem packages (`@monocle.sh/instrumentation-mastra/integration`, `bullmq`, `vercel-ai`, `clickhouse`, `bentocache`), pass them via `integrations`.
+3. Choose one initialization mode and load it before application code (for example `node --import ./instrumentation.mjs app.mjs`). Under strict ESM loaders, register `@opentelemetry/instrumentation/hook.mjs` with `node:module`'s `register()` before importing application modules.
 
-Read the installed declarations for constructor options. Releases differ on `metricReader`, `metricReaders`, and `BatchLogRecordProcessor` arguments.
+### New OpenTelemetry setup (`Monocle.init`)
+
+`await Monocle.init(...)` starts a Monocle-configured `NodeSDK` (with gzip-compressed OTLP HTTP exporters outside `dev` mode), enables Monocle integrations, starts host metrics (`hostMetrics: false` to disable), registers `uncaughtException` and `unhandledRejection` handlers (`captureUnhandledErrors: false` to disable), and flushes telemetry on `SIGTERM`, `SIGINT`, and `beforeExit`.
+
+- Pass `dsn: process.env.MONOCLE_DSN` (or rely on the `MONOCLE_DSN` fallback) and `environment`.
+- For local Monocle Studio without a DSN, pass `dev: true` or set `MONOCLE_DEV=true` (uncompressed OTLP to `http://localhost:4200`, 100ms batch delay, 1s timeout).
+- When all configuration lives in environment variables, preload directly with `node --import @monocle.sh/node/register app.mjs`.
+- Pass `sampling(ctx)` using `Monocle.Sample.always()`, `Monocle.Sample.never()`, `Monocle.Sample.rate(n)`, and `.keepErrors()` when trace sampling is requested.
+
+### Existing OpenTelemetry setup (`Monocle.otelOptions`)
+
+When the application already constructs a `NodeSDK`, pass its existing options as the second argument to `Monocle.otelOptions(monocleOptions, existingSdkOptions)`. This merges `resource`, `spanProcessors` (keeping `SamplingSpanProcessor` last and preserving an existing `traceExporter`), `logRecordProcessors`, and `metricReaders` without overwriting existing pipelines.
+
+- For Monocle integrations in this mode, call `const integrations = await Monocle.startIntegrations([...], { sampling })` before `new NodeSDK(...)`, pass `integrations` into `Monocle.otelOptions(...)`, and call `await integrations.stop()` during shutdown.
+- Call `Monocle.startHostMetrics()` and `Monocle.registerProcessErrorHandlers()` after `sdk.start()` when needed.
+- For pipelines that do not construct a `NodeSDK` (such as `@vercel/otel` or a standalone `NodeTracerProvider`), use `Monocle.resolveOtlpConfig()`, `UserContextProcessor`, and `ExceptionDebugIdsProcessor`.
 
 ## Attribute users
 
-Monocle reads `user.id`, `user.email`, and `user.name` from the request's SERVER span, not from a child span. With `@opentelemetry/instrumentation-http`, set them in `applyCustomAttributesOnSpan`. The hook runs when the response ends and receives the incoming request, so read the user that authentication attached to it, such as `request.user` in NestJS on Express. Fastify keeps its request object apart from `request.raw`: check which one the hook receives.
+Call `Monocle.setUser({ id, email, name })` after authentication resolves. It writes `user.*` attributes onto the active span, the local root span, and the enclosing `SERVER` span. `UserContextProcessor` copies the request user onto failing child spans and exception reporter logs without leaking across concurrent requests.
 
-## Report errors
+## Report errors and messages
 
-Framework error boundaries run inside a child span, so an exception recorded there opens no issue. Report each unexpected 5xx failure once from the existing boundary, such as a NestJS filter that extends `BaseExceptionFilter` and calls `super.catch`, or Express error middleware. Emit the exception reporter log described in [signals.md](signals.md), in the active context, with the user attributes when available. Keep the framework's response. Do not report expected 4xx errors.
+Report unexpected 5xx failures once from the framework's error boundary (such as an Express error middleware, Fastify `setErrorHandler`, Hono `app.onError`, or a NestJS filter extending `BaseExceptionFilter`) with `await Monocle.captureException(err, ctx)`. Use `await Monocle.captureMessage(message, levelOrContext)` for explicit messages, and call `await Monocle.flush()` in serverless handlers before the runtime freezes. Do not report expected 4xx errors.
 
-Get the logger from the API package that the installed `NodeSDK` registers with. With `@opentelemetry/sdk-node` 0.301 and `@opentelemetry/api` 1.10, use `logs` from `@opentelemetry/api`. A logger from `@opentelemetry/api-logs` reads a separate global and drops logs silently.
+`@monocle.sh/node` emits reporter logs (`monocle.log.source=exception_reporter`) through whichever global log registry the running SDK populated (`@opentelemetry/api` >= 1.10 or `@opentelemetry/api-logs`) and attaches `monocle.exception.debug_ids` when source maps are injected via `@monocle.sh/sourcemaps` or `@monocle.sh/cli`.
 
-This reporter log carries no `monocle.exception.debug_ids`, and Monocle resolves JavaScript frames only through debug IDs. Upload the server maps anyway, and report server frame resolution as unavailable.
+## Server analytics
+
+When the user enables Analytics, offer server-side `Monocle.track({ name, site, properties })` for backend operations that have no browser session. Pass the monitored hostname as `site` (lowercase hostname without scheme, port, or path) and keep `properties` flat and non-identifying.
 
 ## Keep logs
 
-Use the existing logger's OpenTelemetry instrumentation and an OTLP log exporter. `NodeSDK` does not forward `console.*`. Keep console, file, and remote destinations.
+Use the existing logger's OpenTelemetry instrumentation (such as `@opentelemetry/instrumentation-pino` or `@opentelemetry/instrumentation-winston`). `NodeSDK` does not forward `console.*`. Keep console, file, and remote destinations intact.
 
 ## Sources
 
+- [Monocle Node.js SDK](https://monocle.sh/docs/sdks/nodejs)
 - [OpenTelemetry Node.js](https://opentelemetry.io/docs/languages/js/getting-started/nodejs/)
 - [OpenTelemetry JavaScript exporters](https://opentelemetry.io/docs/languages/js/exporters/)
 - [HTTP instrumentation options](https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-instrumentation-http)
