@@ -6,13 +6,13 @@ Use `@monocle.sh/node` for Node.js 20+ servers without a framework-specific Mono
 
 ## Set up the SDK
 
-1. Install `@monocle.sh/node` with the project's package manager. Install `@opentelemetry/sdk-node` as well when the app does not already depend on it (it is an optional peer dependency).
-2. Add the OpenTelemetry instrumentations the application uses (such as `@opentelemetry/instrumentation-http` or `@opentelemetry/auto-instrumentations-node`). For `@opentelemetry/instrumentation-pg`, set `ignoreConnectSpans: true`, or Monocle lists connection spans as queries. For Monocle ecosystem packages (`@monocle.sh/instrumentation-mastra/integration`, `bullmq`, `vercel-ai`, `clickhouse`, `bentocache`), pass them via `integrations`.
+1. Install `@monocle.sh/node` with the project's package manager. Install `@opentelemetry/sdk-node` as well when the app does not already depend on it (it is an optional peer dependency). `@monocle.sh/node` loads exporters, processors, and resources from the installed `@opentelemetry/sdk-node`, so both OTel `0.2xx/2.x` (`@opentelemetry/api` `1.9.x`) and OTel `0.300+/3.x` (`@opentelemetry/api` `1.10+`) work without package-manager overrides.
+2. Add the OpenTelemetry instrumentations the application uses (such as `@opentelemetry/instrumentation-http` or `@opentelemetry/auto-instrumentations-node`), keeping them on the same OTel major line as `@opentelemetry/sdk-node` so logger and trace correlation share one `@opentelemetry/api` version. For `@opentelemetry/instrumentation-pg`, set `ignoreConnectSpans: true`, or Monocle lists connection spans as queries. For Monocle ecosystem packages (`@monocle.sh/instrumentation-mastra/integration`, `bullmq`, `vercel-ai`, `clickhouse`, `bentocache`), pass them via `integrations`.
 3. Choose one initialization mode and load it before application code (for example `node --import ./instrumentation.mjs app.mjs`). Under strict ESM loaders, register `@opentelemetry/instrumentation/hook.mjs` with `node:module`'s `register()` before importing application modules.
 
 ### New OpenTelemetry setup (`Monocle.init`)
 
-`await Monocle.init(...)` starts a Monocle-configured `NodeSDK` (with gzip-compressed OTLP HTTP exporters outside `dev` mode), enables Monocle integrations, starts host metrics (`hostMetrics: false` to disable), registers `uncaughtException` and `unhandledRejection` handlers (`captureUnhandledErrors: false` to disable), and flushes telemetry on `SIGTERM`, `SIGINT`, and `beforeExit`.
+`await Monocle.init(...)` starts a Monocle-configured `NodeSDK` (with gzip-compressed OTLP HTTP exporters outside `dev` mode), enables Monocle integrations, starts host metrics (`hostMetrics: false` to disable), registers `uncaughtException` and `unhandledRejection` handlers (`captureUnhandledErrors: false` to disable), and flushes telemetry on `SIGTERM`, `SIGINT`, and `beforeExit`. Do not add duplicate `SIGTERM` or `SIGINT` shutdown handlers when using `Monocle.init()`.
 
 - Pass `dsn: process.env.MONOCLE_DSN` (or rely on the `MONOCLE_DSN` fallback) and `environment`.
 - For local Monocle Studio without a DSN, pass `dev: true` or set `MONOCLE_DEV=true` (uncompressed OTLP to `http://localhost:4200`, 100ms batch delay, 1s timeout).
