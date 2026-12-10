@@ -19,13 +19,13 @@ Use `@monocle.sh/node` for Node.js 20+ servers without a framework-specific Mono
 - When all configuration lives in environment variables, preload directly with `node --import @monocle.sh/node/register app.mjs`.
 - Pass `sampling(ctx)` using `Monocle.Sample.always()`, `Monocle.Sample.never()`, `Monocle.Sample.rate(n)`, and `.keepErrors()` when trace sampling is requested.
 
-### Existing OpenTelemetry setup (`Monocle.otelOptions`)
+### Existing OpenTelemetry setup (`@monocle.sh/node/otel`)
 
-When the application already constructs a `NodeSDK`, pass its existing options as the second argument to `Monocle.otelOptions(monocleOptions, existingSdkOptions)`. This merges `resource`, `spanProcessors` (keeping `SamplingSpanProcessor` last and preserving an existing `traceExporter`), `logRecordProcessors`, and `metricReaders` without overwriting existing pipelines.
+When the application already constructs a `NodeSDK`, import `otelOptions` from `@monocle.sh/node/otel` and pass the existing options as the second argument: `otelOptions(monocleOptions, existingSdkOptions)`. This merges `resource`, `spanProcessors` (keeping `SamplingSpanProcessor` last and preserving an existing `traceExporter`), `logRecordProcessors`, and `metricReaders` without overwriting existing pipelines.
 
-- For Monocle integrations in this mode, call `const integrations = await Monocle.startIntegrations([...], { sampling })` before `new NodeSDK(...)`, pass `integrations` into `Monocle.otelOptions(...)`, and call `await integrations.stop()` during shutdown.
-- Call `Monocle.startHostMetrics()` and `Monocle.registerProcessErrorHandlers()` after `sdk.start()` when needed.
-- For pipelines that do not construct a `NodeSDK` (such as `@vercel/otel` or a standalone `NodeTracerProvider`), use `Monocle.resolveOtlpConfig()`, `UserContextProcessor`, and `ExceptionDebugIdsProcessor`.
+- For Monocle integrations in this mode, call `const integrations = await startIntegrations([...], { sampling })` from `@monocle.sh/node/otel` before `new NodeSDK(...)`, pass `integrations` into `otelOptions(...)`, and call `await integrations.stop()` during shutdown.
+- Call `startHostMetrics()` and `registerProcessErrorHandlers()` from `@monocle.sh/node/otel` after `sdk.start()` when needed.
+- For pipelines that do not construct a `NodeSDK` (such as `@vercel/otel` or a standalone `NodeTracerProvider`), import `resolveOtlpConfig()`, `UserContextProcessor`, and `ExceptionDebugIdsProcessor` from `@monocle.sh/node/otel`.
 
 ## Attribute users
 
@@ -39,7 +39,7 @@ Report unexpected 5xx failures once from the framework's error boundary (such as
 
 ## Server analytics
 
-When the user enables Analytics, offer server-side `Monocle.track({ name, site, properties })` for backend operations that have no browser session. Pass the monitored hostname as `site` (lowercase hostname without scheme, port, or path) and keep `properties` flat and non-identifying.
+When the user enables Analytics, offer server-side `track({ name, site, properties })` from `@monocle.sh/node/analytics` for backend operations that have no browser session. Pass the monitored hostname as `site` (lowercase hostname without scheme, port, or path) and keep `properties` flat and non-identifying.
 
 ## Keep logs
 

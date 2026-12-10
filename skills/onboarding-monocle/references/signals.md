@@ -100,7 +100,7 @@ OTLP logs carry their body, severity, attributes, and native trace and span ID f
 | AI evaluations | Events named `gen_ai.evaluation.result` with `gen_ai.evaluation.name` and `gen_ai.evaluation.score.value` describe actual evaluations, not generated scores. |
 | MCP | `mcp.method.name` classifies calls. Optional `mcp.tool.name`, `mcp.client.name`, `mcp.client.version`, and `mcp.tool.result.is_error` add context. |
 | Captured messages | `monocle.message.level` represents captured-message level. `monocle.tag.*` and `monocle.extra.*` carry approved extra data, not unfiltered objects. |
-| Server analytics | `Monocle.track({ name, site, properties })` in `@monocle.sh/node` and `@monocle.sh/adonisjs-agent` emits a `monocle.analytics` log (`monocle.analytics.version=1`, `kind: event`, UUIDv7 `event_id`) without active trace or user identity. `site` is a lowercase hostname; `properties` stay flat and non-identifying. |
+| Server analytics | `track({ name, site, properties })` from `@monocle.sh/node/analytics` (or `Monocle.track(...)` in `@monocle.sh/adonisjs-agent`) emits a `monocle.analytics` log (`monocle.analytics.version=1`, `kind: event`, UUIDv7 `event_id`) without active trace or user identity. `site` is a lowercase hostname; `properties` stay flat and non-identifying. |
 
 Compatible instrumentation owns existing spans. Enrichment does not mean wrapping an already instrumented provider call in a second identical span.
 
