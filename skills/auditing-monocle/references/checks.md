@@ -72,14 +72,25 @@ Ignored version placeholders include `0.0.0`, `0.0.1`, `1.0.0`, `unknown`, `dev`
 
 CI and Docker are not prerequisites. Check existing publication scripts and supported version detection. Report missing metadata, token, upload, deployed build, and original frame separately, with next steps. Source maps match debug IDs, not deployment declarations. Detected deployments reflect version observations, not exact completion times.
 
-Vendor coexistence depends on per-feature decisions, provider ownership, patches, and emissions. Installed packages alone do not establish a conflict. Untested coexistence remains unverified.
-
 System Metrics reads selected process, V8, and Node.js metrics. Other retained metrics appear in the Metrics explorer. Collector filters discard some names. Go, Rust, and Python metrics do not populate Node.js widgets.
 
 Optional attributes include `cache.operation`, `cache.hit`, `cache.store`, `gen_ai.operation.name`, model and token counts, and `mcp.method.name`. User attribution reads `user.id`, `user.email`, and `user.name`, not `enduser.id`. Monocle computes supported AI cost from models and token counts, not Maple conventions. The email dashboard requires `email.system=adonisjs-mail`. Other libraries must not impersonate it.
 
+## Node.js and AdonisJS checks
+
+Use the installed SDK version. When local probes are authorized, inspect decoded exports from each destination separately.
+
+- LIFE-01, LIFE-02: AdonisJS can depend on `@monocle.sh/node` without starting a second provider. Look for an extra `init()` or `/register` preload. Test the deployed entry point and an Ace command through shutdown.
+- CTX-01: With Sentry, distinguish a shared OTel provider from independent tracers. Compare `traceparent`, `sentry-trace` and downstream parents with sampling on and off. A shared provider should inherit one root decision. Independent vendor IDs alone are not a defect. Check that Sentry still works when Monocle is disabled.
+- JOB-01, ERR-03: For a scheduled callback, check for one `CONSUMER` execution per attempt. `recordJob` reports and rethrows failures. A second wrapper around an instrumented worker can duplicate spans. Check a failing run immediately followed by shutdown.
+- USR-01: Send concurrent authenticated and anonymous requests sharing a remote trace ID. Check exception identity even when the parent is unsampled. A non-recording span can retain a user for its own exception logs without exporting a trace. Do not assume a different non-recording child inherits it.
+- PRIV-01: Test a synthetic credential inside an encoded redirect alongside a harmless query key. Inspect legacy and current URL attributes, span names, breadcrumbs, logs, request extras and each vendor's errors. Node `redactQueryParams` and `beforeSendSpan` affect only Monocle spans. Adonis uses `http.sanitizeUrls`.
+- MAP-01: When multiple tools upload maps, match a reported debug ID to the deployed JavaScript and its map. Check whether one tool rewrites the bundle or deletes maps before the other upload.
+
 ## Sources
 
+- [Node.js SDK](https://monocle.sh/docs/sdks/nodejs)
+- [AdonisJS HTTP configuration](https://monocle.sh/docs/frameworks/adonisjs/http)
 - [Connection contract](https://monocle.sh/docs/opentelemetry/any-sdk)
 - [Semantic conventions](https://monocle.sh/docs/opentelemetry/semantic-conventions)
 - [Browser integrations and replay consent](https://monocle.sh/docs/sdks/browser)
