@@ -12,7 +12,7 @@ Use `@monocle.sh/node` for Node.js 20+ servers without a framework-specific Mono
 
 ### New OpenTelemetry setup (`Monocle.init`)
 
-`await Monocle.init(...)` starts a Monocle-configured `NodeSDK` (with gzip-compressed OTLP HTTP exporters outside `dev` mode), enables Monocle integrations, starts host metrics (`hostMetrics: false` to disable), registers `uncaughtException` and `unhandledRejection` handlers (`captureUnhandledErrors: false` to disable), and flushes telemetry on `SIGTERM`, `SIGINT`, and `beforeExit`. Do not add duplicate `SIGTERM` or `SIGINT` shutdown handlers when using `Monocle.init()`.
+`await Monocle.init(...)` starts a `NodeSDK`, integrations, host metrics and crash handlers. Set `hostMetrics: false` or `captureUnhandledErrors: false` when the application already handles that responsibility. The SDK flushes on `beforeExit` and handles `SIGTERM` and `SIGINT` when it is the only listener. If the application owns termination and calls `process.exit()`, await `sdk?.shutdown()` in its existing shutdown path after work stops. Do not add a competing signal handler.
 
 - Pass `dsn: process.env.MONOCLE_DSN` (or rely on the `MONOCLE_DSN` fallback) and `environment`.
 - For local Monocle Studio without a DSN, pass `dev: true` or set `MONOCLE_DEV=true` (uncompressed OTLP to `http://localhost:4200`, 100ms batch delay, 1s timeout).
@@ -27,9 +27,33 @@ When the application already constructs a `NodeSDK`, import `otelOptions` from `
 - Call `startHostMetrics()` and `registerProcessErrorHandlers()` from `@monocle.sh/node/otel` after `sdk.start()` when needed.
 - For pipelines that do not construct a `NodeSDK` (such as `@vercel/otel` or a standalone `NodeTracerProvider`), import `resolveOtlpConfig()`, `UserContextProcessor`, and `ExceptionDebugIdsProcessor` from `@monocle.sh/node/otel`.
 
+### Keep Sentry alongside Monocle
+
+Check the installed Sentry SDK and its runtime setup. If it registers a global OTel provider, use one provider, context manager and root sampler. Follow that version's custom OTel setup to retain Sentry's processors and propagation alongside W3C `traceparent`. Skip Sentry's automatic setup only when the replacement starts. Verify Sentry still works without a Monocle DSN. If Sentry traces independently, keep its existing configuration. Do not add a bridge solely to make the two vendors' trace IDs match.
+
+Check one retained and one unsampled remote parent through an outbound call. A `sentry-trace` header alone does not supply a W3C parent. A Monocle `sampling` rule can filter recorded traces but cannot recover spans dropped by the provider.
+
+## Record uninstrumented jobs
+
+Check that the installed SDK exports `recordJob`. Wrap the execution callback once, not the scheduler registration. Use a stable job name and the actual scheduler or queue system. Keep `record` for ordinary internal work. Skip this wrapper when a worker integration such as BullMQ already records execution.
+
+```ts
+import { recordJob } from '@monocle.sh/node'
+
+await recordJob({ name: 'daily-invoices', system: 'scheduler' }, () => sendInvoices())
+```
+
+`recordJob` creates a `CONSUMER` span, reports failures and rethrows them. Preserve the scheduler's retry behavior. Verify one execution span per attempt and one exception report per failure.
+
+## Filter URLs and spans
+
+Check the installed SDK's masking defaults. With `init` or `otelOptions`, use `redactQueryParams: ['invite']` for extra query keys. For a sensitive path or attribute, edit the span copy in synchronous `beforeSendSpan(span)` and return it. Returning `null` or throwing drops that span from Monocle only. Prefer these options over a custom processor.
+
+Test an encoded redirect containing a synthetic secret alongside a harmless parameter. Check the span name and URL attributes, then inspect logs, exception messages and Sentry events separately. Monocle's span filter does not change those other outputs.
+
 ## Attribute users
 
-Call `Monocle.setUser({ id, email, name })` after authentication resolves. It writes `user.*` attributes onto the active span, the local root span, and the enclosing `SERVER` span. `UserContextProcessor` copies the request user onto failing child spans and exception reporter logs without leaking across concurrent requests.
+Call `Monocle.setUser({ id, email, name })` after authentication resolves. On recorded requests the SDK propagates identity to the local root, enclosing `SERVER` span, failing children and exception logs. On a non-recording span, only exception logs on that same span inherit it. If the error boundary runs elsewhere, pass the authenticated request user to `captureException` explicitly. Never cache users by trace ID.
 
 ## Report errors and messages
 
