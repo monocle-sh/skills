@@ -5,7 +5,8 @@
 Run `node ace add @monocle.sh/adonisjs-agent` and review its changes. Keep the generated `otel.ts` imports, provider, middleware, and `config/monocle.ts`.
 
 - The configurator already declares `APP_ENV` and `MONOCLE_DSN` in `.env`, `.env.example`, and `start/env.ts`. Do not add them again.
-- The agent covers HTTP, database, Pino logs, exceptions, and jobs. Do not add other OpenTelemetry packages for them.
+- The agent owns OpenTelemetry startup, HTTP, database, Pino logs, exceptions, Ace and Adonis queue jobs. Even when it depends on `@monocle.sh/node`, keep using the Adonis imports. Do not call Node `init()`, preload `/register`, or wrap already traced jobs with `recordJob`.
+- Configure additional sensitive keys through `http.sanitizeUrls.queryParams` in `config/monocle.ts`. Check the installed agent's defaults with a synthetic redirect. Adonis uses its HTTP hooks rather than the Node `beforeSendSpan` option.
 - Do not add `serviceName`. Monocle Cloud takes the service name from the DSN.
 - Keep `monocle_middleware` first in `router.use`, before body parsing, session, and authentication.
 - Keep the Pino instrumentation enabled unless the user excludes it.
@@ -57,7 +58,7 @@ http: {
 
 ## Verify
 
-Check that `monocle_middleware` runs first, and exercise an early body-parser or authentication rejection. For an authorized cloud check, set `MONOCLE_DEV=false` temporarily and keep the environment `development`.
+Check that `monocle_middleware` runs first, and exercise an early body-parser or authentication rejection. Verify an authenticated 500 produces one `exception_reporter` log with the user. The original Pino error log can appear alongside it. Run an existing safe Ace command and check its final spans after exit. For an authorized cloud check, set `MONOCLE_DEV=false` temporarily and keep the environment `development`.
 
 ## Sources
 
